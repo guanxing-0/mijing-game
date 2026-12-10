@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -60,6 +60,7 @@ class RoomOut(BaseModel):
     status: str
     player_count: int
     joined: bool
+    hint_remaining: int
     created_at: datetime
 
 
@@ -83,6 +84,25 @@ class ChatIn(BaseModel):
 class ChatOut(BaseModel):
     player_message: MessageOut
     ai_message: MessageOut
+
+
+# ---------------- 剧本生成 ----------------
+class ScriptGenerateIn(BaseModel):
+    difficulty: Literal["easy", "normal", "hard"]
+
+
+class ScriptGenerateOut(BaseModel):
+    name: str
+    background: str
+    # 形如 ["沈墨|沉默寡言的钟表匠", ...]
+    suspects: List[str]
+    true_culprit: str
+
+
+# ---------------- 求助线索 ----------------
+class HintOut(BaseModel):
+    ai_message: MessageOut
+    hint_remaining: int
 
 
 # ---------------- 指认 ----------------

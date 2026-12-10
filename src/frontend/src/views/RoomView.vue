@@ -17,6 +17,7 @@ const sending = ref(false)
 const error = ref('')
 const notice = ref('')
 const accusing = ref('')
+const hintLoading = ref(false)
 const chatEl = ref(null)
 let timer = null
 
@@ -24,6 +25,7 @@ const isAdmin = computed(() => store.user?.role === 'admin')
 const suspects = computed(() => room.value?.suspects || [])
 const finished = computed(() => room.value?.status === 'finished')
 const canChat = computed(() => room.value?.status === 'playing' && room.value?.joined)
+const hintRemaining = computed(() => room.value?.hint_remaining ?? 2)
 const statusText = computed(
   () => ({ waiting: '等待玩家', playing: '推理进行中', finished: '本局已结束' }[room.value?.status] || ''),
 )
@@ -113,12 +115,36 @@ async function accuse(target) {
   }
 }
 
+async function askHint() {
+  if (hintLoading.value || !canChat.value || hintRemaining.value <= 0) return
+
+  hintLoading.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const { data } = await api.post(`/chat/${roomId}/hint`)
+    if (room.value) room.value.hint_remaining = data.hint_remaining
+    notice.value = `侦探直觉已使用，本局剩余 ${data.hint_remaining} 次`
+    await loadMessages()
+  } catch (err) {
+    error.value = errText(err)
+    await loadRoom().catch(() => {
+      /* 同步最新剩余次数 */
+    })
+  } finally {
+    hintLoading.value = false
+  }
+}
+
 onMounted(async () => {
   try {
     await loadRoom()
     await loadMessages()
     await loadAccusations()
     timer = setInterval(() => {
+      loadRoom().catch(() => {
+        /* 轮询失败时静默 */
+      })
       loadMessages()
       loadAccusations()
     }, 4000)
@@ -190,6 +216,13 @@ onUnmounted(() => {
       </div>
 
       <div class="chat-bar">
+        <button
+          class="btn ghost small"
+          :disabled="!canChat || hintRemaining <= 0 || hintLoading"
+          @click="askHint"
+        >
+          💡 侦探直觉（剩余{{ hintRemaining }}次）
+        </button>
         <input
           v-model="input"
           :disabled="!canChat || sending"

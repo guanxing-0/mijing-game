@@ -12,6 +12,9 @@ from ..schemas import AccusationIn, AccusationOut
 
 router = APIRouter(prefix="/accusations", tags=["指认"])
 
+# 每个房间固定的满员上限：3 名玩家
+ROOM_MAX_PLAYERS = 3
+
 
 @router.post("/{room_id}", response_model=AccusationOut)
 def accuse(
@@ -59,6 +62,29 @@ def accuse(
                 score_delta=delta,
             )
         )
+        # 先落库，使本次指认计入下面的统计
+        db.flush()
+
+        # 全员指认失败的判定：房间已指认人数达到满员上限（3 人），且无人指认正确
+        all_failed = False
+        if not is_correct:
+            accused_count = (
+                db.query(Accusation.id)
+                .filter(Accusation.room_id == room_id)
+                .count()
+            )
+            has_correct = (
+                db.query(Accusation.id)
+                .filter(
+                    Accusation.room_id == room_id,
+                    Accusation.is_correct.is_(True),
+                )
+                .first()
+                is not None
+            )
+            if accused_count >= ROOM_MAX_PLAYERS and not has_correct:
+                room.status = "finished"
+                all_failed = True
 
         # 事务提交：积分、房间状态、指认记录三者原子生效
         db.commit()
@@ -76,11 +102,12 @@ def accuse(
         db.rollback()
         raise HTTPException(status_code=500, detail="指认处理失败，请稍后重试")
 
-    message = (
-        "指认成功！真相大白，整个谜境为你亮起烛火（积分 +10）"
-        if is_correct
-        else "指认失败，真凶仍在暗处注视着你（积分 -5）"
-    )
+    if is_correct:
+        message = "指认成功！真相大白，整个谜境为你亮起烛火（积分 +10）"
+    elif all_failed:
+        message = "全员指认失败，案件未破"
+    else:
+        message = "指认失败，真凶仍在暗处注视着你（积分 -5）"
     return AccusationOut(
         is_correct=is_correct,
         target=target,

@@ -3,9 +3,10 @@
 from datetime import datetime
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..database import get_db
 from ..deps import get_current_user, require_admin
 from ..models import Accusation, ChatLog, Room, User
@@ -15,7 +16,10 @@ from ..schemas import (
     RoomCreate,
     RoomDetail,
     RoomOut,
+    ScriptGenerateIn,
+    ScriptGenerateOut,
 )
+from ..services.llm import generate_script
 
 router = APIRouter(prefix="/rooms", tags=["房间"])
 
@@ -31,6 +35,7 @@ def _room_payload(room: Room, user: User, accused: bool = False) -> dict:
         "status": room.status,
         "player_count": len(players),
         "joined": user.id in players,
+        "hint_remaining": max(0, settings.HINT_LIMIT - (room.hint_used or 0)),
         "created_at": room.created_at,
         "accused": accused,
     }
@@ -46,7 +51,14 @@ def _get_room(db: Session, room_id: int) -> Room:
 
 @router.get("", response_model=List[RoomOut])
 def list_rooms(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    rooms = db.query(Room).order_by(Room.id.desc()).limit(50).all()
+    # 已结束（含管理员强制关闭）的房间不再出现在大厅
+    rooms = (
+        db.query(Room)
+        .filter(Room.status != "finished")
+        .order_by(Room.id.desc())
+        .limit(50)
+        .all()
+    )
     return [RoomOut(**_room_payload(room, user)) for room in rooms]
 
 
@@ -69,6 +81,53 @@ def create_room(
     db.commit()
     db.refresh(room)
     return RoomOut(**_room_payload(room, admin))
+
+
+@router.post("/generate", response_model=ScriptGenerateOut)
+async def generate_room_script(
+    body: ScriptGenerateIn,
+    _: User = Depends(require_admin),
+):
+    """管理员按难度调用 DeepSeek 生成完整剧本，供前端回填创建表单。"""
+    try:
+        return ScriptGenerateOut(**await generate_script(body.difficulty))
+    except RuntimeError as exc:
+        if str(exc) == "NO_API_KEY":
+            raise HTTPException(status_code=503, detail="未配置 DeepSeek API Key，暂时无法生成剧本")
+        raise HTTPException(status_code=502, detail="剧本生成失败，请稍后重试")
+    except ValueError:
+        raise HTTPException(status_code=502, detail="剧本生成失败，请稍后重试")
+
+
+@router.get("/closed", response_model=List[RoomOut])
+def list_closed_rooms(
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """管理员查看已结束（含被强制关闭）的历史房间。"""
+    rooms = (
+        db.query(Room)
+        .filter(Room.status == "finished")
+        .order_by(Room.id.desc())
+        .limit(50)
+        .all()
+    )
+    return [RoomOut(**_room_payload(room, admin)) for room in rooms]
+
+
+@router.delete("/{room_id}", status_code=204)
+def close_room(
+    room_id: int,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """管理员强制关闭房间：保留数据，将状态置为 finished 并从大厅隐藏。"""
+    room = db.get(Room, room_id)
+    if room is None:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    room.status = "finished"
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/{room_id}", response_model=RoomDetail)

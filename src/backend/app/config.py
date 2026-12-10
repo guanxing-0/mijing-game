@@ -31,6 +31,9 @@ class Settings:
     SCORE_CORRECT = 10
     SCORE_WRONG = -5
 
+    # 每局“侦探直觉”求助总次数（全房间共享）
+    HINT_LIMIT = 2
+
     @property
     def database_url(self) -> str:
         password = quote_plus(self.DB_PASSWORD)
