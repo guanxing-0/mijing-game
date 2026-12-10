@@ -41,6 +41,8 @@ class Room(Base):
         nullable=False,
         default="waiting",
     )
+    # 已使用的“侦探直觉”求助次数（全房间共享，上限见 settings.HINT_LIMIT）
+    hint_used = Column(Integer, nullable=False, default=0)
     players = Column(JSON, nullable=False, default=list)
     created_by = Column(Integer, ForeignKey("user.id"), nullable=False)
     created_at = Column(DateTime, nullable=False, default=datetime.now)

@@ -41,6 +41,7 @@ CREATE TABLE `room` (
   `suspects`     JSON NOT NULL COMMENT '嫌疑人列表 [{name, persona}]',
   `true_culprit` VARCHAR(32) NOT NULL COMMENT '真实凶手（严禁下发前端）',
   `status`       ENUM('waiting','playing','finished') NOT NULL DEFAULT 'waiting' COMMENT '房间状态',
+  `hint_used`    INT NOT NULL DEFAULT 0 COMMENT '已使用求助次数（全房间共享，上限2）',
   `players`      JSON NOT NULL COMMENT '已加入玩家ID列表',
   `created_by`   INT UNSIGNED NOT NULL COMMENT '创建者(管理员)',
   `created_at`   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -83,3 +84,9 @@ CREATE TABLE `accusation` (
   CONSTRAINT `fk_acc_room` FOREIGN KEY (`room_id`) REFERENCES `room` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_acc_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='指认记录表';
+
+-- ------------------------------------------------------------
+-- 5. V2.0 增量迁移（已存在的库请手动执行，全新初始化无需执行）
+--    为房间表补充“侦探直觉”求助次数字段
+-- ------------------------------------------------------------
+-- ALTER TABLE `room` ADD COLUMN `hint_used` INT NOT NULL DEFAULT 0 AFTER `status`;

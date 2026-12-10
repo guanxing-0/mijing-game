@@ -385,6 +385,58 @@ label {
   font-size: 12px;
 }
 
+.room-card .room-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.closed {
+  margin-top: 22px;
+}
+
+.closed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.closed-head h3 {
+  margin: 0;
+}
+
+.closed-list {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.closed-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.closed-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.closed-info .meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .create {
   margin-top: 22px;
 }

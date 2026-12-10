@@ -15,6 +15,11 @@ const notice = ref('')
 const isAdmin = computed(() => store.user?.role === 'admin')
 const form = ref({ name: '', background: '', suspectsText: '', true_culprit: '' })
 const creating = ref(false)
+const difficulty = ref('normal')
+const generating = ref(false)
+const closedRooms = ref([])
+const showClosed = ref(false)
+const loadingClosed = ref(false)
 
 const parsedSuspects = computed(() =>
   form.value.suspectsText
@@ -45,6 +50,37 @@ async function loadRooms() {
   }
 }
 
+async function loadClosedRooms() {
+  loadingClosed.value = true
+  try {
+    const { data } = await api.get('/rooms/closed')
+    closedRooms.value = data
+  } catch (err) {
+    error.value = errText(err)
+  } finally {
+    loadingClosed.value = false
+  }
+}
+
+async function toggleClosed() {
+  showClosed.value = !showClosed.value
+  if (showClosed.value) await loadClosedRooms()
+}
+
+async function closeRoom(room) {
+  if (!window.confirm(`确定强制关闭案件「${room.name}」吗？关闭后将不再显示在大厅。`)) return
+  error.value = ''
+  notice.value = ''
+  try {
+    await api.delete(`/rooms/${room.id}`)
+    notice.value = `案件「${room.name}」已强制关闭`
+    await loadRooms()
+    if (showClosed.value) await loadClosedRooms()
+  } catch (err) {
+    error.value = errText(err)
+  }
+}
+
 async function enter(room) {
   error.value = ''
   try {
@@ -54,6 +90,30 @@ async function enter(room) {
     router.push(`/room/${room.id}`)
   } catch (err) {
     error.value = errText(err)
+  }
+}
+
+async function generateScript() {
+  if (generating.value) return
+  error.value = ''
+  notice.value = ''
+  generating.value = true
+  try {
+    // 生成耗时较长，单独放宽超时
+    const { data } = await api.post(
+      '/rooms/generate',
+      { difficulty: difficulty.value },
+      { timeout: 120000 },
+    )
+    form.value.name = data.name
+    form.value.background = data.background
+    form.value.suspectsText = (data.suspects || []).join('\n')
+    form.value.true_culprit = data.true_culprit
+    notice.value = '剧本已生成，请确认内容后点击“创建案件”'
+  } catch (err) {
+    error.value = errText(err)
+  } finally {
+    generating.value = false
   }
 }
 
@@ -124,17 +184,55 @@ onMounted(async () => {
         <p class="desc">{{ room.background }}</p>
         <footer>
           <span class="meta">{{ room.suspects.length }} 名嫌疑人 · {{ room.player_count }} 人参与</span>
-          <button class="btn" :class="room.joined ? 'primary' : ''" :disabled="room.status === 'finished'" @click="enter(room)">
-            {{ room.joined ? '进入房间' : '加入房间' }}
-          </button>
+          <div class="room-actions">
+            <button class="btn" :class="room.joined ? 'primary' : ''" :disabled="room.status === 'finished'" @click="enter(room)">
+              {{ room.joined ? '进入房间' : '加入房间' }}
+            </button>
+            <button v-if="isAdmin" class="btn danger small" @click="closeRoom(room)">🔒 强制关闭</button>
+          </div>
         </footer>
       </article>
 
       <p v-if="!rooms.length && !loading" class="panel empty">还没有房间，等待管理员开启第一桩案件……</p>
     </div>
 
+    <div v-if="isAdmin" class="panel closed">
+      <div class="closed-head">
+        <h3>历史案件 · 已关闭</h3>
+        <button class="btn ghost small" @click="toggleClosed">
+          {{ showClosed ? '收起' : '查看历史案件' }}
+        </button>
+      </div>
+      <div v-if="showClosed">
+        <p v-if="loadingClosed" class="hint">加载中…</p>
+        <p v-else-if="!closedRooms.length" class="empty">暂无已关闭的房间</p>
+        <ul v-else class="closed-list">
+          <li v-for="room in closedRooms" :key="room.id">
+            <div class="closed-info">
+              <strong>{{ room.name }}</strong>
+              <span class="meta">{{ room.suspects.length }} 名嫌疑人 · {{ room.player_count }} 人参与</span>
+            </div>
+            <button class="btn small" @click="router.push(`/room/${room.id}`)">查看</button>
+          </li>
+        </ul>
+      </div>
+    </div>
+
     <div v-if="isAdmin" class="panel create">
       <h3>管理员 · 创建新案件</h3>
+      <div class="form-row">
+        <label>
+          剧本难度
+          <select v-model="difficulty">
+            <option value="easy">简单（3 名嫌疑人）</option>
+            <option value="normal">普通（5 名嫌疑人）</option>
+            <option value="hard">困难（6-7 名嫌疑人）</option>
+          </select>
+        </label>
+        <button class="btn" :disabled="generating" @click="generateScript">
+          {{ generating ? '生成中…' : '🎲 一键生成剧本' }}
+        </button>
+      </div>
       <div class="form-row">
         <label>
           案件名称
